@@ -1,0 +1,37 @@
+name: ARCropolis y Skyline
+on:
+  schedule:
+    - cron: "0 9 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  armar:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Ver si hay versión nueva
+        id: v
+        run: |
+          arc=$(gh release view -R Raytwo/ARCropolis --json tagName --jq .tagName)
+          sky=$(gh release view -R skyline-dev/skyline --json publishedAt --jq .publishedAt)
+          nueva="$arc $sky"
+          actual=$(gh release view 1.0 -R ${{ github.repository }} --json body --jq .body | grep -o 'arcropolis-skyline: .*' | cut -d' ' -f2- || true)
+          echo "nueva=$nueva" >> $GITHUB_OUTPUT
+          [ "$nueva" = "$actual" ] && echo "igual=1" >> $GITHUB_OUTPUT || true
+      - name: Armar y subir
+        if: steps.v.outputs.igual != '1'
+        run: |
+          gh release download -R Raytwo/ARCropolis -p release.zip
+          gh release download -R skyline-dev/skyline -p skyline.zip
+          mkdir -p out/atmosphere/contents/01006A800016E000
+          unzip -oq skyline.zip -d out/atmosphere/contents/01006A800016E000
+          unzip -oq release.zip -d out
+          (cd out && zip -qr -X ../ARCropolis.and.Skyline.zip atmosphere ultimate)
+          unzip -l ARCropolis.and.Skyline.zip | grep -q 'exefs/subsdk9'
+          unzip -l ARCropolis.and.Skyline.zip | grep -q 'libarcropolis.nro'
+          gh release upload 1.0 ARCropolis.and.Skyline.zip -R ${{ github.repository }} --clobber
+          cuerpo=$(gh release view 1.0 -R ${{ github.repository }} --json body --jq .body | grep -v '^arcropolis-skyline: ' || true)
+          printf '%s\narcropolis-skyline: %s\n' "$cuerpo" "${{ steps.v.outputs.nueva }}" > cuerpo.txt
+          gh release edit 1.0 -R ${{ github.repository }} --notes-file cuerpo.txt
